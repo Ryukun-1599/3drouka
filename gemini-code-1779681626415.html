@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 無限廊下 - 階段完全滑らか版</title>
+    <style>
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: #000000;
+            font-family: monospace;
+        }
+
+        #viewport {
+            width: 100vw; height: 100vh;
+            perspective: 220px; 
+            perspective-origin: 50% 50%;
+            overflow: hidden;
+            position: relative;
+        }
+
+        #camera-rotation, #camera-translation {
+            width: 100%; height: 100%;
+            position: absolute;
+            transform-style: preserve-3d;
+        }
+
+        .block {
+            position: absolute;
+            width: 100%; height: 100%;
+            transform-style: preserve-3d;
+        }
+
+        .panel {
+            position: absolute;
+        }
+
+        :root {
+            --w: 240px;  
+            --h: 240px;  
+            --d: 400px;  
+            --half-w: 120px;
+            --half-h: 120px;
+        }
+
+        /* --- リアル内装テクスチャ --- */
+        .floor {
+            width: var(--w); height: var(--d);
+            bottom: 0; left: calc(50% - var(--half-w));
+            background-color: #1a1a1a;
+            background-image: linear-gradient(90deg, #111 2px, transparent 2px), linear-gradient(0deg, #111 2px, transparent 2px);
+            background-size: 60px 60px;
+            transform: translateY(var(--half-h)) rotateX(90deg); transform-origin: top center;
+        }
+        .floor-turn {
+            width: var(--w); height: var(--w);
+            bottom: 0; left: calc(50% - var(--half-w));
+            background-color: #1a1a1a;
+            background-image: linear-gradient(90deg, #111 2px, transparent 2px), linear-gradient(0deg, #111 2px, transparent 2px);
+            background-size: 60px 60px;
+            transform: translateY(var(--half-h)) rotateX(90deg); transform-origin: top center;
+        }
+        .ceiling {
+            width: var(--w); height: var(--d);
+            top: 0; left: calc(50% - var(--half-w));
+            background-color: #111111;
+            background-image: linear-gradient(90deg, transparent 105px, #ffffff 105px, #ffffff 135px, transparent 135px);
+            background-size: 100% 100%;
+            transform: translateY(calc(var(--half-h) * -1)) rotateX(90deg); transform-origin: top center;
+        }
+        .ceiling-turn {
+            width: var(--w); height: var(--w);
+            top: 0; left: calc(50% - var(--half-w));
+            background-color: #111111;
+            background-image: radial-gradient(circle, #ffffff 12px, #222 15px, transparent 20px);
+            background-size: 100% 100%;
+            transform: translateY(calc(var(--half-h) * -1)) rotateX(90deg); transform-origin: top center;
+        }
+        .wall-l {
+            width: var(--d); height: var(--h);
+            top: calc(50% - var(--half-h)); left: calc(50% - var(--half-w));
+            background: #222222 linear-gradient(0deg, #0a0a0a 15px, transparent 15px);
+            transform: translateX(calc(var(--half-w) * -1)) rotateY(90deg); transform-origin: top left;
+        }
+        .wall-r {
+            width: var(--d); height: var(--h);
+            top: calc(50% - var(--half-h)); right: calc(50% - var(--half-w));
+            background: #222222 linear-gradient(0deg, #0a0a0a 15px, transparent 15px);
+            transform: translateX(var(--half-w)) rotateY(-90deg); transform-origin: top right;
+        }
+
+        /* 【修正】階段の配置を気持ち下げ、前の床と綺麗に繋げる（21.8度傾斜のZ軸補正） */
+        .stairs {
+            width: var(--w); height: calc(var(--d) * 1.077); left: calc(50% - var(--half-w));
+            background: repeating-linear-gradient(0deg, #2d2d2d, #2d2d2d 12px, #0a0a0a 12px, #0a0a0a 24px);
+        }
+        .stairs-up { 
+            bottom: 0; transform-origin: bottom center; 
+            transform: translateY(var(--half-h)) translateZ(0.5px) rotateX(21.8deg); 
+        }
+        .stairs-down { 
+            top: 0; transform-origin: top center; 
+            transform: translateY(calc(var(--half-h) * -1)) translateZ(-0.5px) rotateX(158.2deg); 
+        }
+
+        /* 照明の明暗 */
+        .light-dark { box-shadow: 0 0 140px 70px rgba(0,0,0,0.95) inset !important; }
+        .light-bright { box-shadow: 0 0 90px 20px rgba(0,0,0,0.5) inset !important; filter: brightness(1.4); }
+
+        /* 主人公の手（FPS） */
+        #fps-hands-container {
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1000;
+        }
+        .arm {
+            position: absolute; bottom: -50px; width: 160px; height: 220px; background: #111116; border-top: 4px solid #1f1f2a;
+        }
+        #arm-left { left: -20px; transform: rotate(25deg); border-radius: 0 80px 0 0; }
+        #arm-right { right: -20px; transform: rotate(-25deg); border-radius: 80px 0 0 0; }
+        .hand-real {
+            position: absolute; top: -45px; width: 75px; height: 90px;
+            background: linear-gradient(to top, #3d312c, #54413a); box-shadow: 0 5px 15px rgba(0,0,0,0.5) inset;
+        }
+        #arm-left .hand-real { right: 10px; border-radius: 25px 40px 20px 15px; transform: rotate(-10deg); }
+        #arm-left .hand-real::before { content: ''; position: absolute; top: 20px; right: -15px; width: 20px; height: 35px; background: #54413a; border-radius: 10px; transform: rotate(35deg); }
+        #arm-right .hand-real { left: 10px; border-radius: 40px 25px 15px 20px; transform: rotate(10deg); }
+        #arm-right .hand-real::before { content: ''; position: absolute; top: 20px; left: -15px; width: 20px; height: 35px; background: #54413a; border-radius: 10px; transform: rotate(-35deg); }
+
+        /* HUD */
+        #hud {
+            position: absolute; bottom: 20px; left: 20px; color: #00ffaa;
+            background: rgba(0,0,0,0.85); padding: 12px; border-radius: 4px;
+            border: 1px solid #00ffaa; pointer-events: none; font-size: 11px; z-index: 1001;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="viewport">
+        <div id="camera-rotation">
+            <div id="camera-translation"></div>
+        </div>
+
+        <div id="fps-hands-container">
+            <div id="arm-left" class="arm"><div class="hand-real"></div></div>
+            <div id="arm-right" class="arm"><div class="hand-real"></div></div>
+        </div>
+    </div>
+
+    <div id="hud">
+        [W/S] 前進/後退 | [A/D] 左右旋回 | [SPACE] ジャンプ<br>
+        <hr style="border-color:#00ffaa">
+        <span id="pos-display">X: 0, Y: 0, Z: 0</span>
+    </div>
+
+    <script>
+        const camRot = document.getElementById('camera-rotation');
+        const camTrans = document.getElementById('camera-translation');
+        const posDisplay = document.getElementById('pos-display');
+        const armLeft = document.getElementById('arm-left');
+        const armRight = document.getElementById('arm-right');
+
+        const W = 240; const H = 240; const D = 400;
+        const HALF_W = W / 2;
+        const BLOCK_COUNT = 20; 
+
+        let player = { x: 0, y: 0, z: 0, rotY: 0, vY: 0, isJumping: false };
+        let keys = { w: false, a: false, s: false, d: false, ' ': false };
+
+        let mapBlocks = [];
+        let cursor = { x: 0, y: 0, z: 0, rotY: 0 };
+        let bobCount = 0;
+
+        let runLength = 5;      
+        let currentSectionType = "normal"; 
+
+        function generateNextBlock() {
+            let type = "normal";
+
+            if (runLength <= 0) {
+                if (currentSectionType === "normal") {
+                    if (Math.random() > 0.5) {
+                        type = Math.random() > 0.5 ? "turn-right" : "turn-left";
+                        runLength = Math.floor(Math.random() * 4) + 4; 
+                    } else {
+                        type = Math.random() > 0.5 ? "stairs-up" : "stairs-down";
+                        currentSectionType = "stairs";
+                        runLength = 1; 
+                    }
+                } else if (currentSectionType === "stairs") {
+                    type = "normal";
+                    currentSectionType = "normal";
+                    runLength = Math.floor(Math.random() * 3) + 3; 
+                }
+            } else {
+                type = "normal";
+                runLength--;
+            }
+
+            let isBright = (Math.floor(mapBlocks.length / 3) % 2 === 0);
+            let lightClass = isBright ? "light-bright" : "light-dark";
+
+            const rad = (cursor.rotY * Math.PI) / 180;
+
+            mapBlocks.push({
+                x: cursor.x, y: cursor.y, z: cursor.z,
+                rotY: cursor.rotY, type: type, isBright: isBright
+            });
+
+            const blockEl = document.createElement('div');
+            blockEl.className = 'block';
+            blockEl.style.transform = `translate3d(${cursor.x}px, ${cursor.y}px, ${cursor.z}px) rotateY(${cursor.rotY}deg)`;
+
+            if (type === "normal") {
+                blockEl.innerHTML = `<div class="panel floor ${lightClass}"></div><div class="panel ceiling ${lightClass}"></div><div class="panel wall-l ${lightClass}"></div><div class="panel wall-r ${lightClass}"></div>`;
+            } else if (type === "turn-right") {
+                blockEl.innerHTML = `<div class="panel floor-turn ${lightClass}"></div><div class="panel ceiling-turn ${lightClass}"></div>
+                                     <div class="panel wall-l ${lightClass}" style="width:${W}px"></div>
+                                     <div class="panel wall-l ${lightClass}" style="transform: translate3d(0px, 0px, ${-W}px) rotateY(90deg); width:${W}px"></div>`;
+            } else if (type === "turn-left") {
+                blockEl.innerHTML = `<div class="panel floor-turn ${lightClass}"></div><div class="panel ceiling-turn ${lightClass}"></div>
+                                     <div class="panel wall-r ${lightClass}" style="width:${W}px"></div>
+                                     <div class="panel wall-r ${lightClass}" style="transform: translate3d(0px, 0px, ${-W}px) rotateY(-90deg); width:${W}px"></div>`;
+            } else if (type === "stairs-up") {
+                // 壁の背景色とクリップパスを微調整して、下がった階段の隙間を完璧にガード
+                blockEl.innerHTML = `<div class="panel stairs stairs-up ${lightClass}"></div>
+                                     <div class="panel ceiling ${lightClass}" style="transform: translateY(${-H}px) rotateX(21.8deg); transform-origin: bottom center; height: calc(var(--d) * 1.077); background-image:none; background-color:#111;"></div>
+                                     <div class="panel wall-l ${lightClass}" style="height:${H*2.2}px; top:calc(50% - ${H}px); clip-path: polygon(0% 45%, 100% 0%, 100% 100%, 0% 100%); background: #222;"></div>
+                                     <div class="panel wall-r ${lightClass}" style="height:${H*2.2}px; top:calc(50% - ${H}px); clip-path: polygon(0% 45%, 100% 0%, 100% 100%, 0% 100%); background: #222;"></div>`;
+            } else if (type === "stairs-down") {
+                blockEl.innerHTML = `<div class="panel stairs stairs-down ${lightClass}"></div>
+                                     <div class="panel ceiling ${lightClass}" style="transform: translateY(${-H}px) rotateX(158.2deg); transform-origin: top center; height: calc(var(--d) * 1.077); background-image:none; background-color:#111;"></div>
+                                     <div class="panel wall-l ${lightClass}" style="height:${H*2.2}px; clip-path: polygon(0% 0%, 100% 55%, 100% 100%, 0% 100%); background: #222;"></div>
+                                     <div class="panel wall-r ${lightClass}" style="height:${H*2.2}px; clip-path: polygon(0% 0%, 100% 55%, 100% 100%, 0% 100%); background: #222;"></div>`;
+            }
+
+            camTrans.appendChild(blockEl);
+
+            let stepDist = (type === "turn-right" || type === "turn-left") ? W : D;
+            cursor.x -= Math.sin(rad) * stepDist; 
+            cursor.z -= Math.cos(rad) * stepDist;
+
+            if (type === "turn-right") cursor.rotY -= 90;
+            if (type === "turn-left")  cursor.rotY += 90;
+            if (type === "stairs-up")   cursor.y -= H;
+            if (type === "stairs-down") cursor.y += H;
+        }
+
+        for (let i = 0; i < BLOCK_COUNT; i++) { generateNextBlock(); }
+
+        window.addEventListener('keydown', (e) => { if(e.key === ' ') keys[' '] = true; else keys[e.key.toLowerCase()] = true; });
+        window.addEventListener('keyup', (e) => { if(e.key === ' ') keys[' '] = false; else keys[e.key.toLowerCase()] = false; });
+
+        let targetFloorY = 0;
+
+        function update() {
+            const rotSpeed = 1.8; 
+            const moveSpeed = 4.0;
+
+            if (keys['a']) player.rotY += rotSpeed;
+            if (keys['d']) player.rotY -= rotSpeed;
+
+            const rad = (player.rotY * Math.PI) / 180;
+            let moveX = 0; let moveZ = 0;
+            let isMoving = false;
+
+            if (keys['w']) { moveX = -Math.sin(rad) * moveSpeed; moveZ = -Math.cos(rad) * moveSpeed; isMoving = true; }
+            if (keys['s']) { moveX =  Math.sin(rad) * moveSpeed; moveZ =  Math.cos(rad) * moveSpeed; isMoving = true; }
+
+            // 現在乗っているブロックを「プレイヤーの真下の座標」基準で厳密にサーチ
+            let currentBlock = mapBlocks[0];
+            let minDst = Infinity;
+            mapBlocks.forEach(b => {
+                let radB = (b.rotY * Math.PI) / 180;
+                let bDist = (b.type === "turn-right" || b.type === "turn-left") ? W : D;
+                let centerX = b.x - Math.sin(radB) * (bDist / 2);
+                let centerZ = b.z - Math.cos(radB) * (bDist / 2);
+                let dst = Math.pow((player.x + moveX) - centerX, 2) + Math.pow((player.z + moveZ) - centerZ, 2);
+                if(dst < minDst) { minDst = dst; currentBlock = b; }
+            });
+
+            // 滑り判定
+            let radB = (currentBlock.rotY * Math.PI) / 180;
+            const padding = 28; 
+
+            let testX = player.x + moveX;
+            let rxX = testX - currentBlock.x;
+            let rzX = player.z - currentBlock.z;
+            let localXX = rxX * Math.cos(-radB) - rzX * Math.sin(-radB);
+            let localZX = rxX * Math.sin(-radB) + rzX * Math.cos(-radB);
+            let canMoveX = true;
+            if (localXX < -HALF_W + padding || localXX > HALF_W - padding) canMoveX = false;
+            if (currentBlock.type === "turn-right" || currentBlock.type === "turn-left") {
+                if (localZX < -W + padding) canMoveX = false;
+            }
+
+            let testZ = player.z + moveZ;
+            let rxZ = player.x - currentBlock.x;
+            let rzZ = testZ - currentBlock.z;
+            let localXZ = rxZ * Math.cos(-radB) - rzZ * Math.sin(-radB);
+            let localZZ = rxZ * Math.sin(-radB) + rzZ * Math.cos(-radB);
+            let canMoveZ = true;
+            if (localXZ < -HALF_W + padding || localXZ > HALF_W - padding) canMoveZ = false;
+            if (currentBlock.type === "turn-right" || currentBlock.type === "turn-left") {
+                if (localZZ < -W + padding) canMoveZ = false;
+            }
+
+            if (canMoveX) player.x = testX;
+            if (canMoveZ) player.z = testZ;
+            if (!canMoveX && !canMoveZ) isMoving = false;
+
+            // --- 【大幅改良】高さをプレイヤーのローカルZ進捗に完全追従（テレポート対策） ---
+            let rx_curr = player.x - currentBlock.x;
+            let rz_curr = player.z - currentBlock.z;
+            let localZ_curr = rx_curr * Math.sin(-radB) + rz_curr * Math.cos(-radB);
+            
+            // 階段ブロック（D=400）の奥行きに対して、自分がどこまで進んでいるかを0.0〜1.0で細かく計算
+            let progress = -localZ_curr / D;
+            progress = Math.max(0, Math.min(1, progress));
+
+            if (currentBlock.type === "stairs-up") {
+                targetFloorY = currentBlock.y - (progress * H); // 進んだ分だけ、1ピクセルずつリニアに視点を上げる
+            } else if (currentBlock.type === "stairs-down") {
+                targetFloorY = currentBlock.y + (progress * H); // 同様にリニアに下げる
+            } else {
+                targetFloorY = currentBlock.y;
+            }
+
+            if (isNaN(targetFloorY)) targetFloorY = currentBlock.y;
+
+            // 重力と接地
+            const gravity = 0.35;
+            const jumpPower = 6.5;
+
+            if (keys[' '] && !player.isJumping) {
+                player.vY = -jumpPower;
+                player.isJumping = true;
+            }
+
+            player.y += player.vY;
+
+            // 階段の傾斜に吸い付くように、少し遊びを持たせて接地判定
+            if (!player.isJumping) {
+                player.y = targetFloorY;
+                player.vY = 0;
+            } else {
+                if (player.y > targetFloorY) {
+                    player.y = targetFloorY;
+                    player.vY = 0;
+                    player.isJumping = false;
+                } else {
+                    player.vY += gravity;
+                }
+            }
+
+            // ボビング（手の揺れ）
+            let handY = 0; let handX = 0;
+            if (player.isJumping) {
+                handY = player.vY * 3.5;
+            } else if (isMoving) {
+                bobCount += 0.14;
+                handY = Math.sin(bobCount * 2) * 6;
+                handX = Math.cos(bobCount) * 4;
+            } else {
+                bobCount += 0.02;
+                handY = Math.sin(bobCount * 1.5) * 1.5;
+            }
+
+            armLeft.style.transform = `translate3d(${handX}px, ${handY}px, 0) rotate(${25 + (handX * 0.4)}deg)`;
+            armRight.style.transform = `translate3d(${handX}px, ${handY}px, 0) rotate(${-25 + (handX * 0.4)}deg)`;
+
+            // 無限ループ維持
+            if (camTrans.children.length > BLOCK_COUNT) {
+                camTrans.removeChild(camTrans.firstElementChild);
+                mapBlocks.shift();
+                generateNextBlock();
+            }
+
+            camRot.style.transform = `rotateY(${-player.rotY}deg)`;
+            camTrans.style.transform = `translate3d(${-player.x}px, ${-player.y}px, ${-player.z}px)`;
+
+            posDisplay.textContent = `X: ${Math.round(player.x)}, Y: ${Math.round(-player.y)}, Z: ${Math.round(player.z)}`;
+
+            requestAnimationFrame(update);
+        }
+
+        update();
+    </script>
+</body>
+</html>
